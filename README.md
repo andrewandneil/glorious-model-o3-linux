@@ -93,5 +93,4 @@ extend it.
   is the last one set with these tools (saved in `~/.config/glorious-o3.json`).
 - Only 125 Hz and 1000 Hz polling have been seen in captures; other rates are offered but
   unverified.
-- Leaving a gap between enabled DPI stages is allowed but wasn't something Glorious Core does.
 - Tested with mouse firmware 1.3.3, receiver 1.3.0, dock 1.0.0.

@@ -321,7 +321,7 @@ class O3:
 
     def set_dpi(self, idx, dpi, rgb=None):
         """Set or enable any of the 6 DPI slots. Colour kept unless given.
-        Gaps (a disabled slot between enabled ones) were never produced by Glorious Core."""
+        Gaps between enabled stages are fine: Glorious Core makes them too (capture 5)."""
         if not 100 <= dpi <= 26000 or dpi % 50:
             raise SystemExit("dpi must be 100..26000 in steps of 50")
         if not 0 <= idx < DPI_SLOTS:
