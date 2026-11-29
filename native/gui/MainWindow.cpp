@@ -500,6 +500,11 @@ void MainWindow::onBatteries(const QJsonObject &e) {
     cardDock_->setVisible(dock);
     if (dock)
         cardDock_->showBattery(e.value("dock").toObject());
+    // the dock's button can only be remapped while the dock is connected
+    if (QComboBox *c = buttonCombos_.value("dock")) {
+        c->setEnabled(dock);
+        c->setToolTip(dock ? QString() : QStringLiteral("The dock isn't connected, so its button can't be remapped"));
+    }
 }
 
 void MainWindow::onCurrent(int stage) {

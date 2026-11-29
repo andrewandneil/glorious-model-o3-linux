@@ -524,6 +524,9 @@ impl O3 {
 
     pub fn set_button(&self, button: &str, action: &str) -> Result<()> {
         let id = button_id(button).ok_or_else(|| Error::Invalid(format!("unknown button {button}")))?;
+        if button == "dock" && self.dock_battery()?.is_none() {
+            return invalid("the dock isn't connected, so its button can't be remapped");
+        }
         let a = encode_action(action)?;
         self.write(0x18, &[id, a[0], a[1], a[2], a[3], a[4]])
     }

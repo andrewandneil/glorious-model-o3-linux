@@ -401,6 +401,8 @@ class O3:
     def set_button(self, button, action):
         if button not in BUTTONS:
             raise SystemExit(f"button must be one of {', '.join(BUTTONS)}")
+        if button == "dock" and self.dock_battery() is None:
+            raise SystemExit("the dock isn't connected, so its button can't be remapped")
         self.write(0x18, [BUTTONS[button], *encode_action(action)])
 
     def polling(self, wireless):
