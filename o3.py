@@ -332,6 +332,8 @@ class O3:
         fw = {"mouse": self.firmware(MOUSE), "receiver": None, "dock": None}
         if self.has_receiver:
             fw["receiver"] = self.firmware(RECEIVER)
+            if self.dock_battery() is None:   # the receiver still reports the last dock's
+                return fw                     # firmware after the dock is removed
             try:
                 fw["dock"] = ".".join(str(b) for b in self.query(RECEIVER, 0xEE, retries=3))
             except TimeoutError:

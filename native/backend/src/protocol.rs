@@ -295,6 +295,10 @@ impl O3 {
             return Ok((mouse, None, None));
         }
         let receiver = Self::version(&self.query(RECEIVER, 0x80, &[], 5)?);
+        if self.dock_battery()?.is_none() {
+            // the receiver still reports the last dock's firmware after the dock is removed
+            return Ok((mouse, Some(receiver), None));
+        }
         let dock = match self.query(RECEIVER, 0xEE, &[], 3) {
             Ok(d) => Some(Self::version(&d)),
             Err(Error::Timeout(_)) => None,
