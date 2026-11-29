@@ -12,17 +12,70 @@ that gap:
 The protocol was reverse-engineered from USB captures of Glorious Core. Nothing here comes
 from Glorious, and it isn't affiliated with or endorsed by them.
 
-## What works
+## Features
 
-| | |
-|---|---|
-| **Batteries** | swappable battery, built-in reserve and dock: level, voltage, charging state |
-| **DPI** | 6 stages (enable/disable, DPI 100–26000, colour), default stage, live current stage |
-| **Performance** | polling rate (wired / wireless), lift-off distance (0.7 / 1.0 mm), motion sync, debounce |
-| **Lighting** | all 12 effects, colour, wired / wireless brightness, speed |
-| **Buttons** | remap all 7 buttons (incl. dock button) to clicks, DPI, media keys, keys, key combos (several modifiers allowed), lone modifiers |
-| **Power** | standby timer |
-| **Info** | model, mouse / receiver / dock firmware |
+Everything below can be changed from both the CLI and the desktop app. Changes are written
+straight to the mouse's onboard memory, so they stay after unplugging and work on any computer.
+
+### DPI
+
+- **6 DPI stages.** Enable or disable any of them, in any combination.
+- **DPI per stage** from 100 to 26,000 in steps of 50.
+- **Colour per stage** (any RGB colour), shown on the mouse's DPI indicator.
+- **Default stage**: the stage the mouse starts on.
+- The app also shows the **current stage** live as you press the DPI button.
+
+### Performance
+
+- **Polling rate**, set separately for wired and wireless: 125, 250, 500, 1000, 2000, 4000
+  or 8000 Hz.
+- **Lift-off distance**: 0.7 mm or 1.0 mm.
+- **Motion sync**: on or off.
+- **Debounce time**, 0–16 ms, set separately for the left and right buttons and for all
+  other buttons.
+
+### Lighting
+
+- **12 effects:** Off, Glorious Mode, Breathing, Breathing (single colour), Seamless
+  breathing, Normally on, Fairies, Ghost, Cascade, Prismatic, Wave and Ripple.
+- **Colour** (any RGB colour) for the effects that use one: Breathing (single colour),
+  Normally on, Ghost, Cascade and Prismatic.
+- **Brightness**, 0–100, set separately for wired and wireless use.
+- **Effect speed**, 10–100.
+
+### Buttons
+
+All 7 buttons can be remapped: **left, right, middle (wheel), forward, back, the DPI button
+and the dock's button**. Each one can do any of:
+
+- **Mouse clicks:** left, right, middle, back, forward
+- **Mouse functions:** DPI cycle up / down, cycle lighting effect, battery status check
+- **Media keys:** open media player, play / pause, stop, mute, volume up / down,
+  next / previous track
+- **Any keyboard key:** letters, numbers, F1–F12, arrows, Enter, Esc, Tab, Backspace, Home /
+  End, Page Up / Down, Insert / Delete, punctuation and more, plus Fn
+- **Key combinations** such as Ctrl+A or Ctrl+Shift+T. Several modifiers can be combined,
+  which Glorious Core itself doesn't allow.
+- **A modifier on its own**, left or right: Ctrl, Shift, Alt or Meta
+- **Disabled**
+
+The app asks for confirmation before remapping the left button, so you can't accidentally
+lose your main click.
+
+### Power
+
+- **Standby timer**: 1–60 minutes before the mouse sleeps, or disabled.
+
+### Status (read-only)
+
+- **Batteries:** the swappable battery, the built-in reserve battery and the dock's charging
+  battery, each with level, voltage and state (charging, discharging, full or not present).
+  The dock is left out when the receiver is plugged straight into the PC or the mouse is on
+  a cable.
+- **Firmware versions** of the mouse, receiver and dock.
+- **Connection:** through the receiver or a USB cable.
+
+### Connections
 
 It works through the 2.4 GHz receiver (`3794:a300`), with or without the dock. The mouse on
 a USB cable (`3794:a312`) uses the same protocol.
