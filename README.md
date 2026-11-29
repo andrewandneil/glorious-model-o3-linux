@@ -147,3 +147,7 @@ extend it.
 - Only 125 Hz and 1000 Hz polling have been seen in captures; other rates are offered but
   unverified.
 - Tested with mouse firmware 1.3.3, receiver 1.3.0, dock 1.0.0.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

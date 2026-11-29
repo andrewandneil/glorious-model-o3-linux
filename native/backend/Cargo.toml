@@ -3,6 +3,7 @@ name = "o3_backend"
 version = "0.1.0"
 edition = "2021"
 description = "Glorious Model O 3 Wireless protocol + worker, exposed to C/C++"
+license = "MIT"
 
 [lib]
 crate-type = ["staticlib", "rlib"]
