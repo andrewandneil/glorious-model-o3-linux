@@ -143,7 +143,9 @@ def decode_action(b):
 
 COLOURS = {"orange": "641900", "blue": "0000ff", "red": "ff0000", "green": "00ff00",
            "purple": "5500ff", "cyan": "00ffff"}
-POLLING_RATES = (125, 250, 500, 1000, 2000, 4000, 8000)  # only 125/1000 seen on the wire
+# all of these were set in Glorious Core captures; the wired connection tops out at 1000 Hz
+POLLING_RATES_WIRED = (125, 250, 500, 1000)
+POLLING_RATES_WIRELESS = (125, 250, 500, 1000, 2000, 4000, 8000)
 BATTERY_STATES = {0: "not present", 1: "charging", 2: "discharging", 3: "full"}
 
 
@@ -405,8 +407,9 @@ class O3:
         return u16(self.read(0x0E if wireless else 0x0D))
 
     def set_polling(self, wireless, hz):
-        if hz not in POLLING_RATES:
-            raise SystemExit(f"rate must be one of {POLLING_RATES}")
+        rates = POLLING_RATES_WIRELESS if wireless else POLLING_RATES_WIRED
+        if hz not in rates:
+            raise SystemExit(f"{'wireless' if wireless else 'wired'} rate must be one of {rates}")
         self.write(0x0E if wireless else 0x0D, [hz >> 8, hz & 0xFF])
 
     def lighting(self):
@@ -562,7 +565,7 @@ USAGE = """usage: o3.py COMMAND
   dpi N VALUE [COLOUR]            set DPI of stage N (1-6); enabling a stage needs COLOUR
                                   (COLOUR: #rrggbb or orange/blue/red/green/purple/cyan)
   dpi-off N                       disable stage N
-  polling wired|wireless HZ       125/250/500/1000/2000/4000/8000
+  polling wired|wireless HZ       wired 125/250/500/1000, wireless also 2000/4000/8000
   lighting EFFECT [COLOUR] [wired=N] [wireless=N] [speed=N]
                                   EFFECT: off, glorious, breathing, seamless, fairies,
                                   ripple, breathing-single COLOUR, static COLOUR,

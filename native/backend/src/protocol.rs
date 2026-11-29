@@ -23,7 +23,9 @@ pub const DPI_SLOTS: usize = 6;
 pub const DEBOUNCE_MAX: u8 = 16;
 pub const STANDBY_MAX_MIN: u32 = 60;
 pub const SPEED_MIN: u8 = 10;
-pub const POLLING_RATES: [u16; 7] = [125, 250, 500, 1000, 2000, 4000, 8000];
+/// All set in Glorious Core captures; the wired connection tops out at 1000 Hz.
+pub const POLLING_RATES_WIRED: [u16; 4] = [125, 250, 500, 1000];
+pub const POLLING_RATES_WIRELESS: [u16; 7] = [125, 250, 500, 1000, 2000, 4000, 8000];
 pub const LIFTOFF_CODES: [u8; 2] = [0x00, 0x01]; // 0.7 mm, 1.0 mm
 /// Lighting modes that carry a colour.
 pub const COLOUR_MODES: [u8; 5] = [0x02, 0x05, 0x07, 0x08, 0x09];
@@ -404,8 +406,10 @@ impl O3 {
     }
 
     pub fn set_polling(&self, wireless: bool, hz: u16) -> Result<()> {
-        if !POLLING_RATES.contains(&hz) {
-            return invalid(format!("polling rate must be one of {POLLING_RATES:?}"));
+        let rates: &[u16] = if wireless { &POLLING_RATES_WIRELESS } else { &POLLING_RATES_WIRED };
+        if !rates.contains(&hz) {
+            let kind = if wireless { "wireless" } else { "wired" };
+            return invalid(format!("{kind} polling rate must be one of {rates:?}"));
         }
         self.write(if wireless { 0x0E } else { 0x0D }, &hz.to_be_bytes())
     }

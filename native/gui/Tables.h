@@ -56,7 +56,9 @@ inline const QList<Effect> EFFECTS = {
     {0x0B, "Ripple", {"wired", "wireless", "speed"}},
 };
 
-inline const QList<int> POLLING_RATES = {125, 250, 500, 1000, 2000, 4000, 8000};
+// the wired connection tops out at 1000 Hz
+inline const QList<int> POLLING_RATES_WIRED = {125, 250, 500, 1000};
+inline const QList<int> POLLING_RATES_WIRELESS = {125, 250, 500, 1000, 2000, 4000, 8000};
 inline const QList<QPair<int, QString>> LIFTOFF = {{0, "0.7 mm"}, {1, "1.0 mm"}};
 
 constexpr int DPI_SLOTS = 6;

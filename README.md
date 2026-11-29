@@ -27,8 +27,8 @@ straight to the mouse's onboard memory, so they stay after unplugging and work o
 
 ### Performance
 
-- **Polling rate**, set separately for wired and wireless: 125, 250, 500, 1000, 2000, 4000
-  or 8000 Hz.
+- **Polling rate**, set separately for wired and wireless: 125, 250, 500 or 1000 Hz wired,
+  and also 2000, 4000 or 8000 Hz wireless.
 - **Lift-off distance**: 0.7 mm or 1.0 mm.
 - **Motion sync**: on or off.
 - **Debounce time**, 0–16 ms, set separately for the left and right buttons and for all
@@ -145,8 +145,6 @@ extend it.
 
 - The mouse can't report its **default** DPI stage, only the current one. The default shown
   is the last one set with these tools (saved in `~/.config/glorious-o3.json`).
-- Only 125 Hz and 1000 Hz polling have been seen in captures; other rates are offered but
-  unverified.
 - Tested with mouse firmware 1.3.3, receiver 1.3.0, dock 1.0.0.
 
 ## License

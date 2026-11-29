@@ -177,14 +177,14 @@ QWidget *MainWindow::buildDpiTab() {
 QWidget *MainWindow::buildPerformanceTab() {
     auto *w = new QWidget;
     auto *f = fixedForm(w);
-    auto rates = [] {
+    auto rates = [](const QList<int> &list) {
         auto *c = fixedWidth(new QComboBox);
-        for (int r : POLLING_RATES)
+        for (int r : list)
             c->addItem(QString("%1 Hz").arg(r), r);
         return c;
     };
-    pollWired_ = rates();
-    pollWireless_ = rates();
+    pollWired_ = rates(POLLING_RATES_WIRED);
+    pollWireless_ = rates(POLLING_RATES_WIRELESS);
     connect(pollWired_, &QComboBox::currentIndexChanged, this, [this] {
         apply("set_polling", {{"wireless", false}, {"hz", pollWired_->currentData().toInt()}});
     });
