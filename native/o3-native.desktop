@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Glorious Model O 3 (native)
+GenericName=Mouse Settings
+Comment=C++/Qt + Rust version of the Glorious Model O 3 Wireless settings app
+Exec=o3-native
+Icon=input-mouse
+Categories=Utility;Settings;HardwareSettings;
+Keywords=glorious;mouse;dpi;battery;rust;
+StartupWMClass=o3-native

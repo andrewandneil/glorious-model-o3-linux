@@ -1,0 +1,4 @@
+# Glorious Model O 3 Wireless: give the logged-in user access to the HID config channel
+# (receiver 3794:a300, and the mouse itself on a USB cable — any Glorious VID 3794 device).
+# Install:  sudo cp 70-glorious-o3.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3794", TAG+="uaccess"
