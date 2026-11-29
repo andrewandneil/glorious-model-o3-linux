@@ -166,20 +166,19 @@ class NotFound(Exception):
     pass
 
 
-def find_device():
-    """Return (hidraw path, via_receiver). Prefers the receiver; otherwise any Glorious
-    (VID 3794) device exposing the same vendor channel, i.e. the mouse on a USB cable."""
-    found = []
+def find_devices():
+    """Hidraw paths of the vendor channel: {"receiver": path | None, "cable": path | None}.
+    'cable' is the mouse itself on a USB cable (3794:a312, or any other Glorious device)."""
+    found = {"receiver": None, "cable": None}
     for d in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
         dev = os.path.realpath(d + "/device")
         uevent = open(dev + "/uevent").read()
         if "0003:00003794:" not in uevent:
             continue
         if open(dev + "/report_descriptor", "rb").read().startswith(b"\x06\x00\xff"):
-            found.append(("/dev/" + os.path.basename(d), VID_PID in uevent))
-    if not found:
-        raise NotFound("Glorious receiver / mouse not found")
-    return sorted(found, key=lambda f: not f[1])[0]
+            kind = "receiver" if VID_PID in uevent else "cable"
+            found[kind] = found[kind] or "/dev/" + os.path.basename(d)
+    return found
 
 
 def _user():
@@ -213,12 +212,39 @@ def u16(b):
 
 
 class O3:
+    """Talks to the mouse over the cable when it's plugged in, otherwise through the receiver.
+    Receiver/dock requests (target 0xAA) always go to the receiver, which keeps answering for
+    itself and the dock while the mouse is on the cable. (The mouse ignores 0xBB requests sent
+    through the receiver while it's wired, and rejects 0xAA requests sent down the cable.)"""
+
     def __init__(self, path=None, via_receiver=True):
         if path is None:
-            path, via_receiver = find_device()
+            devs = find_devices()
+            path = devs["cable"] or devs["receiver"]
+            if path is None:
+                raise NotFound("Glorious receiver / mouse not found")
+            via_receiver = devs["cable"] is None
+            receiver_path = devs["receiver"]
+        else:
+            receiver_path = path if via_receiver else None
         self.path, self.via_receiver = path, via_receiver
         self.fd = os.open(path, os.O_RDWR)
+        self.receiver_path = receiver_path
+        if receiver_path is None:
+            self.recv_fd = None
+        elif receiver_path == path:
+            self.recv_fd = self.fd
+        else:
+            self.recv_fd = os.open(receiver_path, os.O_RDWR)
         self.lock_fd = os.open(lock_path(), os.O_RDWR | os.O_CREAT, 0o600)
+
+    @property
+    def has_receiver(self):
+        return self.recv_fd is not None
+
+    def better_path_available(self):
+        """True if the mouse got plugged in by cable since we connected through the receiver."""
+        return self.via_receiver and find_devices()["cable"] is not None
 
     @contextlib.contextmanager
     def _exclusive(self):
@@ -229,15 +255,24 @@ class O3:
             fcntl.flock(self.lock_fd, fcntl.LOCK_UN)
 
     def close(self):
+        if self.recv_fd is not None and self.recv_fd != self.fd:
+            os.close(self.recv_fd)
         os.close(self.fd)
         os.close(self.lock_fd)
 
     # --- transport -------------------------------------------------------
+    def _fd_for(self, target):
+        if target != RECEIVER:
+            return self.fd
+        if self.recv_fd is None:
+            raise TimeoutError("no receiver connected")
+        return self.recv_fd
+
     def _send(self, payload):
         req = bytearray(REPORT_LEN)
         req[0] = REPORT_ID
         req[1:1 + len(payload)] = payload
-        fcntl.ioctl(self.fd, HIDIOCSFEATURE(REPORT_LEN), req)
+        fcntl.ioctl(self._fd_for(payload[0]), HIDIOCSFEATURE(REPORT_LEN), req)
 
     def query(self, target, cmd, *args, delay=0.11, retries=4, sends=3):
         """Send a request and wait for its reply. The mouse and receiver now and then ignore
@@ -249,7 +284,7 @@ class O3:
                     time.sleep(delay)
                     buf = bytearray(REPORT_LEN)
                     buf[0] = REPORT_ID
-                    fcntl.ioctl(self.fd, HIDIOCGFEATURE(REPORT_LEN), buf)
+                    fcntl.ioctl(self._fd_for(target), HIDIOCGFEATURE(REPORT_LEN), buf)
                     if buf[1] == target and buf[2] == cmd:
                         return bytes(buf[4:4 + buf[3]])
         raise TimeoutError(f"no reply to {target:02x} {cmd:02x} (mouse asleep or off?)")
@@ -278,10 +313,10 @@ class O3:
                 for i in range(0, len(d) - 3, 4)]
 
     def dock_battery(self):
-        """None when there's no dock: mouse on a cable, receiver plugged straight into
-        the PC, or no reply. Byte 4 stayed 01 with the dock slot empty, so it's taken
-        as 'dock connected' (unverified with the dock bypassed)."""
-        if not self.via_receiver:
+        """None when there's no dock: no receiver, receiver plugged straight into the PC,
+        or no reply. Byte 4 stayed 01 with the dock slot empty, so it's taken as 'dock
+        connected'. Still works while the mouse is on a cable, as long as the receiver is in."""
+        if not self.has_receiver:
             return None
         try:
             d = self.query(RECEIVER, 0xE2)
@@ -293,7 +328,7 @@ class O3:
 
     def firmware_all(self):
         fw = {"mouse": self.firmware(MOUSE), "receiver": None, "dock": None}
-        if self.via_receiver:
+        if self.has_receiver:
             fw["receiver"] = self.firmware(RECEIVER)
             try:
                 fw["dock"] = ".".join(str(b) for b in self.query(RECEIVER, 0xEE, retries=3))
@@ -460,7 +495,8 @@ def fmt_ms(ms):
 
 def print_status(m):
     print("model:             ", m.model())
-    print("connection:        ", "receiver" if m.via_receiver else "USB cable")
+    print("connection:        ", "receiver" if m.via_receiver else
+          "USB cable" + (" (receiver also connected)" if m.has_receiver else ""))
     fw = m.firmware_all()
     print("firmware:          ", "  ".join(f"{k} {v}" for k, v in fw.items() if v))
     for label, b in zip(("battery (swap):", "battery (built-in):"), m.batteries()):

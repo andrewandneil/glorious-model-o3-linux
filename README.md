@@ -77,8 +77,9 @@ lose your main click.
 
 ### Connections
 
-It works through the 2.4 GHz receiver (`3794:a300`), with or without the dock. The mouse on
-a USB cable (`3794:a312`) uses the same protocol.
+It works through the 2.4 GHz receiver (`3794:a300`), with or without the dock, and with the
+mouse on a USB cable (`3794:a312`). With the cable and the receiver both plugged in, mouse
+settings go over the cable and the dock battery is still read through the receiver.
 
 ## Setup
 

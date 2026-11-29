@@ -65,12 +65,19 @@ fn ioc(nr: u64, size: usize) -> u64 {
     (3 << 30) | ((size as u64) << 16) | ((b'H' as u64) << 8) | nr
 }
 
-/// (hidraw path, via_receiver). Prefers the receiver, else any VID 3794 device with the
-/// vendor channel (the mouse on a USB cable).
-pub fn find_device() -> Result<(String, bool)> {
-    let mut found = Vec::new();
-    for entry in fs::read_dir("/sys/class/hidraw")? {
-        let entry = entry?;
+/// Hidraw paths of the vendor channel.
+#[derive(Debug, Default, PartialEq)]
+pub struct Devices {
+    pub receiver: Option<String>,
+    /// The mouse itself on a USB cable (3794:a312, or any other Glorious device).
+    pub cable: Option<String>,
+}
+
+pub fn find_devices() -> Result<Devices> {
+    let mut entries: Vec<_> = fs::read_dir("/sys/class/hidraw")?.filter_map(|e| e.ok()).collect();
+    entries.sort_by_key(|e| e.file_name());
+    let mut found = Devices::default();
+    for entry in entries {
         let dev = entry.path().join("device");
         let uevent = fs::read_to_string(dev.join("uevent")).unwrap_or_default();
         if !uevent.contains("0003:00003794:") {
@@ -79,11 +86,11 @@ pub fn find_device() -> Result<(String, bool)> {
         let desc = fs::read(dev.join("report_descriptor")).unwrap_or_default();
         if desc.starts_with(&[0x06, 0x00, 0xff]) {
             let path = format!("/dev/{}", entry.file_name().to_string_lossy());
-            found.push((path, uevent.contains(RECEIVER_ID)));
+            let slot = if uevent.contains(RECEIVER_ID) { &mut found.receiver } else { &mut found.cable };
+            slot.get_or_insert(path);
         }
     }
-    found.sort_by_key(|f| (!f.1, f.0.clone()));
-    found.into_iter().next().ok_or(Error::NotFound)
+    Ok(found)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -155,26 +162,55 @@ impl Drop for LockGuard<'_> {
     }
 }
 
+/// Talks to the mouse over the cable when it's plugged in, otherwise through the receiver.
+/// Receiver/dock requests (target 0xAA) always go to the receiver, which keeps answering for
+/// itself and the dock while the mouse is on the cable. (The mouse ignores 0xBB requests sent
+/// through the receiver while it's wired, and rejects 0xAA requests sent down the cable.)
 pub struct O3 {
     lock_file: File,
     file: File,
+    receiver: Option<File>,
     pub path: String,
     pub via_receiver: bool,
 }
 
 impl O3 {
     pub fn open() -> Result<Self> {
-        let (path, via_receiver) = find_device()?;
-        let file = OpenOptions::new().read(true).write(true).open(&path).map_err(|e| {
-            if e.kind() == io::ErrorKind::PermissionDenied {
-                Error::Permission
-            } else {
-                Error::Io(e)
-            }
-        })?;
+        let devs = find_devices()?;
+        let path = devs.cable.clone().or(devs.receiver.clone()).ok_or(Error::NotFound)?;
+        let open = |p: &str| {
+            OpenOptions::new().read(true).write(true).open(p).map_err(|e| {
+                if e.kind() == io::ErrorKind::PermissionDenied {
+                    Error::Permission
+                } else {
+                    Error::Io(e)
+                }
+            })
+        };
+        let file = open(&path)?;
+        let receiver = match &devs.receiver {
+            Some(r) => Some(open(r)?),
+            None => None,
+        };
         let lock_file = OpenOptions::new().read(true).write(true).create(true).truncate(false)
             .open(lock_path())?;
-        Ok(O3 { lock_file, file, path, via_receiver })
+        Ok(O3 { lock_file, file, receiver, path, via_receiver: devs.cable.is_none() })
+    }
+
+    pub fn has_receiver(&self) -> bool {
+        self.receiver.is_some()
+    }
+
+    /// True if the mouse got plugged in by cable since we connected through the receiver.
+    pub fn better_path_available(&self) -> bool {
+        self.via_receiver && find_devices().map(|d| d.cable.is_some()).unwrap_or(false)
+    }
+
+    fn file_for(&self, target: u8) -> Result<&File> {
+        if target != RECEIVER {
+            return Ok(&self.file);
+        }
+        self.receiver.as_ref().ok_or_else(|| Error::Timeout("no receiver connected".into()))
     }
 
     fn lock(&self) -> LockGuard<'_> {
@@ -184,10 +220,11 @@ impl O3 {
     }
 
     // --- transport ----------------------------------------------------------------
-    fn ioctl(&self, nr: u64, buf: &mut [u8; REPORT_LEN]) -> Result<()> {
+    fn ioctl(&self, target: u8, nr: u64, buf: &mut [u8; REPORT_LEN]) -> Result<()> {
+        let fd = self.file_for(target)?.as_raw_fd();
         // SAFETY: buf is a valid, writable REPORT_LEN-byte buffer, matching the size encoded
         // in the request number.
-        let r = unsafe { libc::ioctl(self.file.as_raw_fd(), ioc(nr, REPORT_LEN) as _, buf.as_mut_ptr()) };
+        let r = unsafe { libc::ioctl(fd, ioc(nr, REPORT_LEN) as _, buf.as_mut_ptr()) };
         if r < 0 {
             return Err(io::Error::last_os_error().into());
         }
@@ -198,7 +235,7 @@ impl O3 {
         let mut buf = [0u8; REPORT_LEN];
         buf[0] = REPORT_ID;
         buf[1..1 + payload.len()].copy_from_slice(payload);
-        self.ioctl(0x06, &mut buf)
+        self.ioctl(payload[0], 0x06, &mut buf)
     }
 
     /// Send a request and wait for its reply. The mouse and receiver now and then ignore a
@@ -213,7 +250,7 @@ impl O3 {
                 thread::sleep(Duration::from_millis(110));
                 let mut buf = [0u8; REPORT_LEN];
                 buf[0] = REPORT_ID;
-                self.ioctl(0x07, &mut buf)?;
+                self.ioctl(target, 0x07, &mut buf)?;
                 if buf[1] == target && buf[2] == cmd {
                     let n = (buf[3] as usize).min(REPORT_LEN - 4);
                     return Ok(buf[4..4 + n].to_vec());
@@ -252,7 +289,7 @@ impl O3 {
     /// (mouse, receiver, dock) firmware versions.
     pub fn firmware(&self) -> Result<(String, Option<String>, Option<String>)> {
         let mouse = Self::version(&self.query(MOUSE, 0x80, &[], 5)?);
-        if !self.via_receiver {
+        if !self.has_receiver() {
             return Ok((mouse, None, None));
         }
         let receiver = Self::version(&self.query(RECEIVER, 0x80, &[], 5)?);
@@ -272,9 +309,10 @@ impl O3 {
             .collect())
     }
 
-    /// None when there's no dock (cable, receiver straight in the PC, or no reply).
+    /// None when there's no dock (no receiver, receiver straight in the PC, or no reply).
+    /// Still works while the mouse is on a cable, as long as the receiver is in.
     pub fn dock_battery(&self) -> Result<Option<Battery>> {
-        if !self.via_receiver {
+        if !self.has_receiver() {
             return Ok(None);
         }
         let d = match self.query(RECEIVER, 0xE2, &[], 4) {

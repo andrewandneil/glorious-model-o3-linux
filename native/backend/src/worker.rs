@@ -94,7 +94,11 @@ impl<F: Fn(Value)> Worker<F> {
         let d = self.dev.as_ref().expect("device");
         let model = d.model()?;
         let (fw_mouse, fw_receiver, fw_dock) = d.firmware()?;
-        let connection = if d.via_receiver { "Receiver" } else { "USB cable" };
+        let connection = match (d.via_receiver, d.has_receiver()) {
+            (true, _) => "Receiver",
+            (false, true) => "USB cable (receiver also connected)",
+            (false, false) => "USB cable",
+        };
         (self.emit)(json!({"type": "info", "model": model, "connection": connection, "path": d.path,
             "firmware": {"mouse": fw_mouse, "receiver": fw_receiver, "dock": fw_dock}}));
         self.read_batteries(d)?;
@@ -190,10 +194,22 @@ impl<F: Fn(Value)> Worker<F> {
             })();
             match result {
                 Ok(()) => {}
-                Err(Error::Timeout(_)) => self.state(
-                    "Mouse not responding — is it asleep or switched off? Move it to wake it.",
-                    self.loaded,
-                ),
+                Err(Error::Timeout(_)) => {
+                    if self.dev.as_ref().is_some_and(|d| d.better_path_available()) {
+                        // the mouse was plugged in by cable: it stops answering via the receiver
+                        self.drop_device("Mouse plugged in by cable — switching over…");
+                        if self.connect() {
+                            if let Err(e) = self.read_all() {
+                                self.state(&format!("Couldn't read the mouse over the cable: {e}"), false);
+                            }
+                        }
+                    } else {
+                        self.state(
+                            "Mouse not responding — is it asleep or switched off? Move it to wake it.",
+                            self.loaded,
+                        )
+                    }
+                }
                 Err(Error::Invalid(msg)) => (self.emit)(json!({"type": "error", "message": msg})),
                 Err(e) => self.drop_device(&format!("Lost connection ({e}) — reconnecting…")),
             }
