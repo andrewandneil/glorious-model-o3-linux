@@ -7,9 +7,9 @@ with macOS and Windows support in testing:
 - **`o3`**: a Python command-line tool for reading and changing every setting
 - **`o3-native`**: a desktop app with a C++/Qt 6 GUI on a Rust backend
 
-| Linux (KDE Plasma) | macOS |
-|---|---|
-| ![o3-native on Linux showing battery levels and DPI stages](docs/screenshot.png) | ![o3-native on macOS showing battery levels and DPI stages](docs/screenshot-macos.png) |
+| Linux (KDE Plasma) | macOS | Windows 11 |
+|---|---|---|
+| ![o3-native on Linux showing battery levels and DPI stages](docs/screenshot.png) | ![o3-native on macOS showing battery levels and DPI stages](docs/screenshot-macos.png) | ![o3-native on Windows 11 showing battery levels and DPI stages](docs/screenshot-windows.png) |
 
 The protocol was reverse-engineered from USB captures of Glorious Core. Nothing here comes
 from Glorious, and it isn't affiliated with or endorsed by them.
