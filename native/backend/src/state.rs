@@ -1,5 +1,6 @@
 //! Remembers the default DPI stage, which the mouse can't report.
-//! Same file and format as the Python CLI (o3.py): ~/.config/glorious-o3.json {"default_stage": n}
+//! Same file and format as the Python CLI (o3.py): glorious-o3.json {"default_stage": n},
+//! in the platform's settings folder (see protocol::state_path).
 
 use serde_json::{Map, Value};
 use std::fs;

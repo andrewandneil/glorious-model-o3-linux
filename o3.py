@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Glorious Model O 3 Wireless (receiver 3794:a300) — Linux CLI.
+"""Glorious Model O 3 Wireless (receiver 3794:a300) — command-line tool for Linux, macOS and Windows.
 
 Protocol (decoded from Glorious Core USBPcap captures + live reads, 2026-11-28):
   Vendor HID interface (usage page 0xFF00), feature report ID 3, 64 bytes.
@@ -16,7 +16,7 @@ Mouse (bb) settings, write opcode / read = opcode|0x80:
   10  write: DEFAULT DPI stage index (what Core's "default DPI" sends)
       read (90): CURRENT stage — follows the DPI button, not the default.
       The default itself can't be read back (Core keeps its own copy), so this
-      tool remembers the last default it set in ~/.config/glorious-o3.json.
+      tool remembers the last default it set in glorious-o3.json (see _state_path).
   09  lift-off distance: 00 = 0.7 mm, 01 = 1.0 mm
   14  lighting, 10 bytes: mode, wired brightness, wireless brightness, 00, speed, 08,
       has-colour (01/00), r, g, b

@@ -1,8 +1,8 @@
-# Glorious Model O 3 Wireless on Linux
+# Glorious Model O 3 Wireless tools for Linux, macOS and Windows
 
-Unofficial tools for the **Glorious Model O 3 Wireless**. Glorious Core is Windows-only, and
-the mouse isn't supported by libratbag/Piper or OpenRGB. These tools fill that gap on Linux,
-with macOS and Windows support in testing:
+Unofficial tools for the **Glorious Model O 3 Wireless** that read and change all of its
+settings without Glorious Core, on Linux, macOS and Windows. On Linux there was no other way:
+the mouse isn't supported by libratbag/Piper or OpenRGB.
 
 - **`o3`**: a Python command-line tool for reading and changing every setting
 - **`o3-native`**: a desktop app with a C++/Qt 6 GUI on a Rust backend
@@ -118,8 +118,10 @@ On Linux it needs only Python 3. On macOS and Windows it also needs hidapi:
 pip install hidapi        # macOS / Windows only
 ```
 
+On Windows, run the commands below as `python o3.py …` instead of `./o3.py …`.
+
 ```sh
-./o3.py status                          # everything, decoded  (Windows: python o3.py status)
+./o3.py status                          # everything, decoded
 ./o3.py battery                         # swap: 85% discharging  built-in: 93% ...
 ./o3.py battery --json                  # for scripts / panel widgets
 ./o3.py default 2                       # default DPI stage
