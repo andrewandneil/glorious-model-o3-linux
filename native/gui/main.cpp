@@ -9,6 +9,11 @@
 #include <QTimer>
 
 int main(int argc, char **argv) {
+#ifdef Q_OS_MACOS
+    // keep Qt's Ctrl = the Control key and Meta = Command, so key combos map to the right
+    // USB modifiers (Qt swaps them on macOS by default)
+    QApplication::setAttribute(Qt::AA_MacDontSwapCtrlAndMeta);
+#endif
     QApplication app(argc, argv);
     QApplication::setApplicationName("o3-native");
     QApplication::setDesktopFileName("o3-native");

@@ -7,6 +7,7 @@
 
 pub mod protocol;
 pub mod state;
+pub mod transport;
 mod worker;
 
 use serde_json::Value;

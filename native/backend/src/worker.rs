@@ -100,6 +100,7 @@ impl<F: Fn(Value)> Worker<F> {
             (false, false) => "USB cable",
         };
         (self.emit)(json!({"type": "info", "model": model, "connection": connection, "path": d.path,
+            "backend": crate::transport::BACKEND,
             "firmware": {"mouse": fw_mouse, "receiver": fw_receiver, "dock": fw_dock}}));
         self.read_batteries(d)?;
         let stages: Vec<Value> = d.dpi_table()?.iter()

@@ -6,10 +6,10 @@
 //!          GET_FEATURE  03 <target> <cmd|0x80> <len> <data…>  (~100 ms later)
 //!   target 0xBB = mouse, 0xAA = receiver
 
+use crate::transport::{self, Channel, REPORT_LEN};
 use std::fmt;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::fd::AsRawFd;
 use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
@@ -17,8 +17,6 @@ use std::time::Duration;
 pub const MOUSE: u8 = 0xBB;
 pub const RECEIVER: u8 = 0xAA;
 const REPORT_ID: u8 = 3;
-const REPORT_LEN: usize = 64;
-const RECEIVER_ID: &str = "00003794:0000A300";
 pub const DPI_SLOTS: usize = 6;
 pub const DEBOUNCE_MAX: u8 = 16;
 pub const STANDBY_MAX_MIN: u32 = 60;
@@ -62,38 +60,7 @@ fn invalid<T>(msg: impl Into<String>) -> Result<T> {
     Err(Error::Invalid(msg.into()))
 }
 
-/// _IOC(READ|WRITE, 'H', nr, size)
-fn ioc(nr: u64, size: usize) -> u64 {
-    (3 << 30) | ((size as u64) << 16) | ((b'H' as u64) << 8) | nr
-}
-
-/// Hidraw paths of the vendor channel.
-#[derive(Debug, Default, PartialEq)]
-pub struct Devices {
-    pub receiver: Option<String>,
-    /// The mouse itself on a USB cable (3794:a312, or any other Glorious device).
-    pub cable: Option<String>,
-}
-
-pub fn find_devices() -> Result<Devices> {
-    let mut entries: Vec<_> = fs::read_dir("/sys/class/hidraw")?.filter_map(|e| e.ok()).collect();
-    entries.sort_by_key(|e| e.file_name());
-    let mut found = Devices::default();
-    for entry in entries {
-        let dev = entry.path().join("device");
-        let uevent = fs::read_to_string(dev.join("uevent")).unwrap_or_default();
-        if !uevent.contains("0003:00003794:") {
-            continue;
-        }
-        let desc = fs::read(dev.join("report_descriptor")).unwrap_or_default();
-        if desc.starts_with(&[0x06, 0x00, 0xff]) {
-            let path = format!("/dev/{}", entry.file_name().to_string_lossy());
-            let slot = if uevent.contains(RECEIVER_ID) { &mut found.receiver } else { &mut found.cable };
-            slot.get_or_insert(path);
-        }
-    }
-    Ok(found)
-}
+pub use transport::{find_devices, Devices};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Battery {
@@ -144,23 +111,14 @@ fn u32_at(d: &[u8], i: usize) -> u32 {
     u32::from_be_bytes([at(d, i), at(d, i + 1), at(d, i + 2), at(d, i + 3)])
 }
 
-/// One lock shared by the o3 CLI, o3-native and anything else using them, so only one program talks
-/// to the mouse at a time (replies would otherwise get mixed up). Same path as o3.py.
-fn lock_path() -> PathBuf {
-    match std::env::var_os("XDG_RUNTIME_DIR") {
-        Some(run) => PathBuf::from(run).join("glorious-o3.lock"),
-        // SAFETY: getuid has no preconditions
-        None => PathBuf::from(format!("/tmp/glorious-o3-{}.lock", unsafe { libc::getuid() })),
-    }
-}
-
-/// Holds the flock until dropped.
+/// Holds the shared lock until dropped: one lock for the o3 CLI, o3-native and anything else
+/// using them, so only one program talks to the mouse at a time (replies would otherwise get
+/// mixed up). std's File::lock is flock on Unix (compatible with o3.py) and LockFileEx on Windows.
 pub struct LockGuard<'a>(&'a File);
 
 impl Drop for LockGuard<'_> {
     fn drop(&mut self) {
-        // SAFETY: valid open fd
-        unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) };
+        let _ = self.0.unlock();
     }
 }
 
@@ -170,8 +128,8 @@ impl Drop for LockGuard<'_> {
 /// through the receiver while it's wired, and rejects 0xAA requests sent down the cable.)
 pub struct O3 {
     lock_file: File,
-    file: File,
-    receiver: Option<File>,
+    mouse: Channel,
+    receiver: Option<Channel>,
     pub path: String,
     pub via_receiver: bool,
 }
@@ -180,23 +138,14 @@ impl O3 {
     pub fn open() -> Result<Self> {
         let devs = find_devices()?;
         let path = devs.cable.clone().or(devs.receiver.clone()).ok_or(Error::NotFound)?;
-        let open = |p: &str| {
-            OpenOptions::new().read(true).write(true).open(p).map_err(|e| {
-                if e.kind() == io::ErrorKind::PermissionDenied {
-                    Error::Permission
-                } else {
-                    Error::Io(e)
-                }
-            })
-        };
-        let file = open(&path)?;
+        let mouse = Channel::open(&path)?;
         let receiver = match &devs.receiver {
-            Some(r) => Some(open(r)?),
+            Some(r) => Some(Channel::open(r)?),
             None => None,
         };
         let lock_file = OpenOptions::new().read(true).write(true).create(true).truncate(false)
-            .open(lock_path())?;
-        Ok(O3 { lock_file, file, receiver, path, via_receiver: devs.cable.is_none() })
+            .open(transport::lock_path())?;
+        Ok(O3 { lock_file, mouse, receiver, path, via_receiver: devs.cable.is_none() })
     }
 
     pub fn has_receiver(&self) -> bool {
@@ -208,36 +157,25 @@ impl O3 {
         self.via_receiver && find_devices().map(|d| d.cable.is_some()).unwrap_or(false)
     }
 
-    fn file_for(&self, target: u8) -> Result<&File> {
+    fn channel_for(&self, target: u8) -> Result<&Channel> {
         if target != RECEIVER {
-            return Ok(&self.file);
+            return Ok(&self.mouse);
         }
         self.receiver.as_ref().ok_or_else(|| Error::Timeout("no receiver connected".into()))
     }
 
     fn lock(&self) -> LockGuard<'_> {
-        // SAFETY: valid open fd; blocks until the other program finishes its exchange
-        unsafe { libc::flock(self.lock_file.as_raw_fd(), libc::LOCK_EX) };
+        // blocks until the other program finishes its exchange
+        let _ = self.lock_file.lock();
         LockGuard(&self.lock_file)
     }
 
     // --- transport ----------------------------------------------------------------
-    fn ioctl(&self, target: u8, nr: u64, buf: &mut [u8; REPORT_LEN]) -> Result<()> {
-        let fd = self.file_for(target)?.as_raw_fd();
-        // SAFETY: buf is a valid, writable REPORT_LEN-byte buffer, matching the size encoded
-        // in the request number.
-        let r = unsafe { libc::ioctl(fd, ioc(nr, REPORT_LEN) as _, buf.as_mut_ptr()) };
-        if r < 0 {
-            return Err(io::Error::last_os_error().into());
-        }
-        Ok(())
-    }
-
     fn send(&self, payload: &[u8]) -> Result<()> {
         let mut buf = [0u8; REPORT_LEN];
         buf[0] = REPORT_ID;
         buf[1..1 + payload.len()].copy_from_slice(payload);
-        self.ioctl(payload[0], 0x06, &mut buf)
+        self.channel_for(payload[0])?.send_feature(&mut buf)
     }
 
     /// Send a request and wait for its reply. The mouse and receiver now and then ignore a
@@ -252,7 +190,7 @@ impl O3 {
                 thread::sleep(Duration::from_millis(110));
                 let mut buf = [0u8; REPORT_LEN];
                 buf[0] = REPORT_ID;
-                self.ioctl(target, 0x07, &mut buf)?;
+                self.channel_for(target)?.get_feature(&mut buf)?;
                 if buf[1] == target && buf[2] == cmd {
                     let n = (buf[3] as usize).min(REPORT_LEN - 4);
                     return Ok(buf[4..4 + n].to_vec());
@@ -668,9 +606,19 @@ pub fn decode_action(b: &[u8]) -> String {
 }
 
 /// Where the default stage is remembered (shared with the Python CLI).
+///   Linux:   ~/.config/glorious-o3.json
+///   macOS:   ~/Library/Application Support/glorious-o3.json
+///   Windows: %APPDATA%\glorious-o3.json
 pub fn state_path() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    home.join(".config").join("glorious-o3.json")
+    let home = || std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    let dir = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(home)
+    } else if cfg!(target_os = "macos") {
+        home().join("Library").join("Application Support")
+    } else {
+        home().join(".config")
+    };
+    dir.join("glorious-o3.json")
 }
 
 #[cfg(test)]

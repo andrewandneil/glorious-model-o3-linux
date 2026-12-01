@@ -1,8 +1,8 @@
 # Glorious Model O 3 Wireless on Linux
 
-Unofficial Linux tools for the **Glorious Model O 3 Wireless**. Glorious Core is
-Windows-only, and the mouse isn't supported by libratbag/Piper or OpenRGB. These tools fill
-that gap:
+Unofficial tools for the **Glorious Model O 3 Wireless**. Glorious Core is Windows-only, and
+the mouse isn't supported by libratbag/Piper or OpenRGB. These tools fill that gap on Linux,
+with macOS and Windows support in testing:
 
 - **`o3`**: a Python command-line tool for reading and changing every setting
 - **`o3-native`**: a desktop app with a C++/Qt 6 GUI on a Rust backend
@@ -81,21 +81,41 @@ It works through the 2.4 GHz receiver (`3794:a300`), with or without the dock, a
 mouse on a USB cable (`3794:a312`). With the cable and the receiver both plugged in, mouse
 settings go over the cable and the dock battery is still read through the receiver.
 
+## Platforms
+
+| | Status | How it talks to the mouse |
+|---|---|---|
+| **Linux** | tested | hidraw, directly (no extra dependencies) |
+| **macOS** | untested: written for it, not yet built or run there | hidapi |
+| **Windows** | untested: written for it, not yet built or run there | hidapi |
+
+The protocol is the same everywhere; only the code that finds the mouse and sends the USB
+reports differs.
+
 ## Setup
 
-Give your user access to the mouse (once), so nothing needs `sudo`:
+**Linux:** give your user access to the mouse (once), so nothing needs `sudo`:
 
 ```sh
 sudo cp 70-glorious-o3.rules /etc/udev/rules.d/
 sudo udevadm control --reload && sudo udevadm trigger
 ```
 
+**macOS:** nothing to set up.
+
+**Windows:** nothing to set up, but **quit Glorious Core** (including its tray icon / background
+service) first. It talks to the same channel, and running both would mix up their replies.
+
 ## Python CLI
 
-Needs only Python 3, with no extra packages.
+On Linux it needs only Python 3. On macOS and Windows it also needs hidapi:
 
 ```sh
-./o3.py status                          # everything, decoded
+pip install hidapi        # macOS / Windows only
+```
+
+```sh
+./o3.py status                          # everything, decoded  (Windows: python o3.py status)
 ./o3.py battery                         # swap: 85% discharging  built-in: 93% ...
 ./o3.py battery --json                  # for scripts / panel widgets
 ./o3.py default 2                       # default DPI stage
@@ -111,19 +131,45 @@ Needs only Python 3, with no extra packages.
 
 ## Native app (C++ / Qt 6 + Rust)
 
+Needs Rust, CMake ≥ 3.22, a C++20 compiler, Qt 6 and git (CMake downloads
+[Corrosion](https://github.com/corrosion-rs/corrosion), which builds the Rust part).
+
+**Linux** (Fedora: `sudo dnf install cargo cmake ninja-build gcc-c++ qt6-qtbase-devel`):
+
 ```sh
 cd native
 cmake -S . -B build -G Ninja
-cmake --build build        # runs cargo for the Rust backend, then links the GUI
+cmake --build build
 ./build/o3-native
 ```
 
-Needs Rust (cargo), a C++20 compiler, CMake ≥ 3.21 and Qt 6 development files
-(`qt6-qtbase-devel` on Fedora). See [`native/README.md`](native/README.md) for how the two
-halves talk to each other.
+**macOS** (with [Homebrew](https://brew.sh)):
 
-The CLI and the app share a lock (`$XDG_RUNTIME_DIR/glorious-o3.lock`), so they can run at the
-same time.
+```sh
+brew install qt cmake ninja rust
+cd native
+cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH="$(brew --prefix qt)"
+cmake --build build
+open build/o3-native.app
+```
+
+**Windows**: install Visual Studio 2022 (or its Build Tools) with *Desktop development with
+C++*, [Rust](https://rustup.rs) (default MSVC toolchain), CMake and Qt 6 for MSVC 2022 (Qt
+online installer). Then, from an *x64 Native Tools Command Prompt for VS 2022*:
+
+```bat
+cd native
+cmake -S . -B build -DCMAKE_PREFIX_PATH=C:\Qt\6.8.0\msvc2022_64
+cmake --build build --config Release
+C:\Qt\6.8.0\msvc2022_64\bin\windeployqt build\Release\o3-native.exe
+build\Release\o3-native.exe
+```
+
+(Use your own Qt version in the paths; `windeployqt` copies the Qt DLLs next to the exe.)
+
+See [`native/README.md`](native/README.md) for how the two halves talk to each other.
+
+The CLI and the app share a lock file, so they can run at the same time.
 
 ## Protocol in brief
 
@@ -144,7 +190,8 @@ extend it.
 ## Caveats
 
 - The mouse can't report its **default** DPI stage, only the current one. The default shown
-  is the last one set with these tools (saved in `~/.config/glorious-o3.json`).
+  is the last one set with these tools, saved in `glorious-o3.json` in `~/.config` (Linux),
+  `~/Library/Application Support` (macOS) or `%APPDATA%` (Windows).
 - Tested with mouse firmware 1.3.3, receiver 1.3.0, dock 1.0.0.
 
 ## License

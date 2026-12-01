@@ -4,6 +4,7 @@
 #include "Widgets.h"
 
 #include <QAction>
+#include <algorithm>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
@@ -456,7 +457,7 @@ void MainWindow::showInfo() {
         {"Receiver firmware", orDash(fw.value("receiver"))},
         {"Dock firmware", orDash(fw.value("dock"))},
         {"Device", info_.value("path").toString()},
-        {"Backend", "Rust (libo3_backend)"},
+        {"Backend", "Rust (libo3_backend), " + info_.value("backend").toString("hidraw")},
     };
     QString html = "<table>";
     for (const auto &[k, v] : rows)

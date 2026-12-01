@@ -35,7 +35,17 @@ Info reads: bb 99 01 01 model, bb 80 mouse / aa 80 receiver / aa ee dock firmwar
            state 0 = absent, 1 = charging, 2 = discharging, 3 = full
   aa e2 -> dock battery: state, percent, millivolts BE16, 01
 """
-import contextlib, fcntl, glob, json, os, pwd, sys, time
+import contextlib, glob, json, os, sys, tempfile, time
+
+IS_LINUX = sys.platform.startswith("linux")
+IS_WINDOWS = sys.platform == "win32"
+if IS_WINDOWS:
+    import msvcrt
+else:
+    import fcntl
+# Linux talks to hidraw directly (no dependencies). macOS and Windows use the hidapi package
+# (`pip install hidapi`). O3_BACKEND=hidapi forces hidapi on Linux, to test that code path.
+USE_HIDAPI = not IS_LINUX or os.environ.get("O3_BACKEND") == "hidapi"
 
 VID_PID = "00003794:0000A300"
 MOUSE, RECEIVER = 0xBB, 0xAA
@@ -160,18 +170,47 @@ HIDIOCGFEATURE = lambda n: _ioc(0x07, n)
 def lock_path():
     """One lock shared by the o3 CLI, o3-native and anything polling them, so only one program
     talks to the mouse at a time (replies would otherwise get mixed up)."""
-    run = os.environ.get("XDG_RUNTIME_DIR")
-    return os.path.join(run, "glorious-o3.lock") if run else f"/tmp/glorious-o3-{os.getuid()}.lock"
+    if IS_LINUX:
+        run = os.environ.get("XDG_RUNTIME_DIR")
+        return os.path.join(run, "glorious-o3.lock") if run else f"/tmp/glorious-o3-{os.getuid()}.lock"
+    return os.path.join(tempfile.gettempdir(), "glorious-o3.lock")  # per-user on macOS / Windows
 
 
 class NotFound(Exception):
     pass
 
 
+PERMISSION_HINT = ("permission denied: install 70-glorious-o3.rules (see README) or use sudo" if IS_LINUX
+                   else "permission denied opening the mouse (is Glorious Core running?)")
+
+
+VENDOR_USAGE_PAGE = 0xFF00
+
+
+def _hid_module():
+    """hidapi's Python bindings. On Linux use its hidraw backend: its default `hid` module goes
+    through libusb, which would detach the receiver from the kernel and freeze the pointer."""
+    try:
+        if IS_LINUX:
+            import hidraw as hid
+        else:
+            import hid
+    except ImportError:
+        raise SystemExit("the hidapi package is needed on this platform: pip install hidapi")
+    return hid
+
+
 def find_devices():
-    """Hidraw paths of the vendor channel: {"receiver": path | None, "cable": path | None}.
-    'cable' is the mouse itself on a USB cable (3794:a312, or any other Glorious device)."""
+    """Paths of the vendor channel: {"receiver": path | None, "cable": path | None}.
+    'cable' is the mouse itself on a USB cable (3794:a312, or any other Glorious device).
+    Paths are /dev/hidrawN on Linux and hidapi paths (bytes) elsewhere."""
     found = {"receiver": None, "cable": None}
+    if USE_HIDAPI:
+        for d in sorted(_hid_module().enumerate(0x3794, 0), key=lambda d: d["path"]):
+            if d.get("usage_page") == VENDOR_USAGE_PAGE:
+                kind = "receiver" if d["product_id"] == 0xA300 else "cable"
+                found[kind] = found[kind] or d["path"]
+        return found
     for d in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
         dev = os.path.realpath(d + "/device")
         uevent = open(dev + "/uevent").read()
@@ -183,13 +222,64 @@ def find_devices():
     return found
 
 
-def _user():
+class _HidrawChannel:
+    """Linux: feature reports through hidraw ioctls."""
+
+    def __init__(self, path):
+        self.fd = os.open(path, os.O_RDWR)
+
+    def send_feature(self, buf):
+        fcntl.ioctl(self.fd, HIDIOCSFEATURE(REPORT_LEN), buf)
+
+    def get_feature(self, buf):
+        fcntl.ioctl(self.fd, HIDIOCGFEATURE(REPORT_LEN), buf)
+
+    def close(self):
+        os.close(self.fd)
+
+
+class _HidapiChannel:
+    """macOS / Windows: feature reports through hidapi. Works with both Python bindings that
+    call themselves `hid`: `hidapi` (hid.device) and `hid` (hid.Device)."""
+
+    def __init__(self, path):
+        hid = _hid_module()
+        if hasattr(hid, "device"):
+            self.dev = hid.device()
+            self.dev.open_path(path)
+        else:
+            self.dev = hid.Device(path=path)
+
+    def send_feature(self, buf):
+        self.dev.send_feature_report(bytes(buf))
+
+    def get_feature(self, buf):
+        data = bytes(self.dev.get_feature_report(buf[0], REPORT_LEN))
+        buf[:len(data)] = data
+
+    def close(self):
+        self.dev.close()
+
+
+def _open_channel(path):
+    return _HidapiChannel(path) if USE_HIDAPI else _HidrawChannel(path)
+
+
+def _linux_user():
     """The real user, even when run via sudo."""
+    import pwd
     return pwd.getpwnam(os.environ["SUDO_USER"]) if os.environ.get("SUDO_USER") else pwd.getpwuid(os.getuid())
 
 
 def _state_path():
-    return os.path.join(_user().pw_dir, ".config", "glorious-o3.json")
+    """Linux ~/.config, macOS ~/Library/Application Support, Windows %APPDATA%."""
+    if IS_WINDOWS:
+        base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    elif sys.platform == "darwin":
+        base = os.path.expanduser("~/Library/Application Support")
+    else:
+        base = os.path.join(_linux_user().pw_dir, ".config")
+    return os.path.join(base, "glorious-o3.json")
 
 
 def load_state():
@@ -205,8 +295,9 @@ def save_state(state):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
         json.dump(state, f)
-    u = _user()
-    os.chown(path, u.pw_uid, u.pw_gid)
+    if IS_LINUX and os.environ.get("SUDO_USER"):   # keep it owned by the real user
+        u = _linux_user()
+        os.chown(path, u.pw_uid, u.pw_gid)
 
 
 def u16(b):
@@ -229,20 +320,21 @@ class O3:
             receiver_path = devs["receiver"]
         else:
             receiver_path = path if via_receiver else None
-        self.path, self.via_receiver = path, via_receiver
-        self.fd = os.open(path, os.O_RDWR)
+        self.via_receiver = via_receiver
+        self.path = path.decode(errors="replace") if isinstance(path, bytes) else path
+        self.mouse = _open_channel(path)
         self.receiver_path = receiver_path
         if receiver_path is None:
-            self.recv_fd = None
+            self.recv = None
         elif receiver_path == path:
-            self.recv_fd = self.fd
+            self.recv = self.mouse
         else:
-            self.recv_fd = os.open(receiver_path, os.O_RDWR)
+            self.recv = _open_channel(receiver_path)
         self.lock_fd = os.open(lock_path(), os.O_RDWR | os.O_CREAT, 0o600)
 
     @property
     def has_receiver(self):
-        return self.recv_fd is not None
+        return self.recv is not None
 
     def better_path_available(self):
         """True if the mouse got plugged in by cable since we connected through the receiver."""
@@ -250,6 +342,20 @@ class O3:
 
     @contextlib.contextmanager
     def _exclusive(self):
+        if IS_WINDOWS:   # byte-range lock; overlaps (and so excludes) o3-native's LockFileEx
+            os.lseek(self.lock_fd, 0, os.SEEK_SET)
+            while True:
+                try:
+                    msvcrt.locking(self.lock_fd, msvcrt.LK_LOCK, 1)
+                    break
+                except OSError:   # LK_LOCK gives up after ~10 s; keep waiting
+                    continue
+            try:
+                yield
+            finally:
+                os.lseek(self.lock_fd, 0, os.SEEK_SET)
+                msvcrt.locking(self.lock_fd, msvcrt.LK_UNLCK, 1)
+            return
         fcntl.flock(self.lock_fd, fcntl.LOCK_EX)
         try:
             yield
@@ -257,24 +363,24 @@ class O3:
             fcntl.flock(self.lock_fd, fcntl.LOCK_UN)
 
     def close(self):
-        if self.recv_fd is not None and self.recv_fd != self.fd:
-            os.close(self.recv_fd)
-        os.close(self.fd)
+        if self.recv is not None and self.recv is not self.mouse:
+            self.recv.close()
+        self.mouse.close()
         os.close(self.lock_fd)
 
     # --- transport -------------------------------------------------------
-    def _fd_for(self, target):
+    def _channel_for(self, target):
         if target != RECEIVER:
-            return self.fd
-        if self.recv_fd is None:
+            return self.mouse
+        if self.recv is None:
             raise TimeoutError("no receiver connected")
-        return self.recv_fd
+        return self.recv
 
     def _send(self, payload):
         req = bytearray(REPORT_LEN)
         req[0] = REPORT_ID
         req[1:1 + len(payload)] = payload
-        fcntl.ioctl(self._fd_for(payload[0]), HIDIOCSFEATURE(REPORT_LEN), req)
+        self._channel_for(payload[0]).send_feature(req)
 
     def query(self, target, cmd, *args, delay=0.11, retries=4, sends=3):
         """Send a request and wait for its reply. The mouse and receiver now and then ignore
@@ -286,7 +392,7 @@ class O3:
                     time.sleep(delay)
                     buf = bytearray(REPORT_LEN)
                     buf[0] = REPORT_ID
-                    fcntl.ioctl(self._fd_for(target), HIDIOCGFEATURE(REPORT_LEN), buf)
+                    self._channel_for(target).get_feature(buf)
                     if buf[1] == target and buf[2] == cmd:
                         return bytes(buf[4:4 + buf[3]])
         raise TimeoutError(f"no reply to {target:02x} {cmd:02x} (mouse asleep or off?)")
@@ -547,7 +653,7 @@ def battery_json():
     except NotFound as e:
         out["error"] = str(e)
     except PermissionError:
-        out["error"] = "permission denied (install 70-glorious-o3.rules)"
+        out["error"] = PERMISSION_HINT
     else:
         try:
             out.update(connected=True, via_receiver=m.via_receiver,
@@ -599,7 +705,7 @@ def main():
     except NotFound as e:
         raise SystemExit(str(e))
     except PermissionError:
-        raise SystemExit("permission denied: install 70-glorious-o3.rules (see README) or use sudo")
+        raise SystemExit(PERMISSION_HINT)
     try:
         cmd = a[0]
         if cmd in ("status", "info"):

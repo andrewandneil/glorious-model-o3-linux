@@ -11,10 +11,21 @@
 #include <QVBoxLayout>
 
 // --- labels -------------------------------------------------------------------------------
+// The mouse sends standard USB modifiers; name them the way each platform's keyboards do.
+#if defined(Q_OS_MACOS)
+#define O3_ALT "Option"
+#define O3_META "Cmd"
+#elif defined(Q_OS_WIN)
+#define O3_ALT "Alt"
+#define O3_META "Win"
+#else
+#define O3_ALT "Alt"
+#define O3_META "Meta"
+#endif
 static const QHash<QString, QString> KEY_PRETTY = {
-    {"ctrl", "Ctrl"},          {"shift", "Shift"},          {"alt", "Alt"},
-    {"meta", "Meta"},          {"rctrl", "Right Ctrl"},     {"rshift", "Right Shift"},
-    {"ralt", "Right Alt"},     {"rmeta", "Right Meta"},     {"esc", "Esc"},
+    {"ctrl", "Ctrl"},          {"shift", "Shift"},          {"alt", O3_ALT},
+    {"meta", O3_META},         {"rctrl", "Right Ctrl"},     {"rshift", "Right Shift"},
+    {"ralt", "Right " O3_ALT}, {"rmeta", "Right " O3_META}, {"esc", "Esc"},
     {"capslock", "Caps Lock"}, {"pageup", "Page Up"},       {"pagedown", "Page Down"},
     {"printscreen", "Print Screen"}, {"scrolllock", "Scroll Lock"}, {"fn", "Fn"},
 };
@@ -154,9 +165,32 @@ static bool isModifierKey(int key) {
            key == Qt::Key_AltGr;
 }
 
-// xkb keycodes (evdev + 8) tell left from right; Qt's key codes don't.
+// The native key code tells left from right; Qt's key codes don't. Each platform has its own.
 static QString modifierName(const QKeyEvent *e) {
-    switch (e->nativeScanCode()) {
+#if defined(Q_OS_WIN)
+    switch (e->nativeScanCode()) {  // scan code, bit 8 = extended key
+    case 0x2A: return "shift";
+    case 0x36: return "rshift";
+    case 0x1D: return "ctrl";
+    case 0x11D: return "rctrl";
+    case 0x38: return "alt";
+    case 0x138: return "ralt";
+    case 0x15B: return "meta";
+    case 0x15C: return "rmeta";
+    }
+#elif defined(Q_OS_MACOS)
+    switch (e->nativeVirtualKey()) {  // kVK_* codes
+    case 56: return "shift";
+    case 60: return "rshift";
+    case 59: return "ctrl";
+    case 62: return "rctrl";
+    case 58: return "alt";    // Option
+    case 61: return "ralt";
+    case 55: return "meta";   // Command
+    case 54: return "rmeta";
+    }
+#else
+    switch (e->nativeScanCode()) {  // xkb keycode = evdev + 8
     case 50: return "shift";
     case 62: return "rshift";
     case 37: return "ctrl";
@@ -166,6 +200,7 @@ static QString modifierName(const QKeyEvent *e) {
     case 133: return "meta";
     case 134: return "rmeta";
     }
+#endif
     switch (e->key()) {
     case Qt::Key_Shift: return "shift";
     case Qt::Key_Control: return "ctrl";
