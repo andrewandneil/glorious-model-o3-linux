@@ -29,6 +29,16 @@ pub const BACKEND: &str = if cfg!(all(target_os = "linux", not(feature = "hidapi
     "hidapi"
 };
 
+/// What to tell the user when the system refuses to open the mouse.
+pub const PERMISSION_HINT: &str = if cfg!(target_os = "macos") {
+    "macOS refused access to the mouse — allow this app under System Settings → Privacy & \
+     Security → Input Monitoring, then reopen it"
+} else if cfg!(windows) {
+    "Couldn't open the mouse — quit Glorious Core (and its tray icon), then reopen this app"
+} else {
+    "No permission to open the mouse — install 70-glorious-o3.rules"
+};
+
 /// Lock file shared by every program that talks to the mouse (same path as o3.py).
 pub fn lock_path() -> PathBuf {
     #[cfg(target_os = "linux")]
@@ -131,9 +141,14 @@ mod imp {
     /// one (usage page 0xFF00) carries the config feature report.
     const VENDOR_USAGE_PAGE: u16 = 0xFF00;
 
-    fn io_err(e: HidError) -> Error {
+    pub(super) fn io_err(e: HidError) -> Error {
         let msg = e.to_string();
-        if msg.to_lowercase().contains("permission") || msg.contains("Access is denied") {
+        let lower = msg.to_lowercase();
+        // Linux "Permission denied", Windows "Access is denied", macOS "not permitted"
+        // (kIOReturnNotPermitted 0xE00002E2 = Input Monitoring not granted)
+        if lower.contains("permission") || lower.contains("access is denied")
+            || lower.contains("not permitted") || lower.contains("e00002e2")
+        {
             Error::Permission
         } else {
             Error::Io(io::Error::other(msg))
@@ -174,5 +189,26 @@ mod imp {
         pub fn get_feature(&self, buf: &mut [u8; REPORT_LEN]) -> Result<()> {
             self.0.get_feature_report(&mut buf[..]).map(|_| ()).map_err(io_err)
         }
+    }
+}
+
+#[cfg(all(test, any(not(target_os = "linux"), feature = "hidapi-linux")))]
+mod tests {
+    use super::imp::io_err;
+    use crate::protocol::Error;
+    use hidapi::HidError;
+
+    fn mapped(message: &str) -> bool {
+        matches!(io_err(HidError::HidApiError { message: message.into() }), Error::Permission)
+    }
+
+    #[test]
+    fn permission_errors_on_each_platform() {
+        // exact message from a macOS test without Input Monitoring permission
+        assert!(mapped("hid_open_path: failed to open IOHIDDevice from mach entry: (0xE00002E2) \
+                        (iokit/common) not permitted"));
+        assert!(mapped("Permission denied"));
+        assert!(mapped("Access is denied."));
+        assert!(!mapped("hid_error is not implemented yet"));
     }
 }

@@ -67,7 +67,7 @@ impl<F: Fn(Value)> Worker<F> {
                 false
             }
             Err(Error::Permission) => {
-                self.state("No permission to open the mouse — install 70-glorious-o3.rules", false);
+                self.state(crate::transport::PERMISSION_HINT, false);
                 false
             }
             Err(e) => {

@@ -86,7 +86,7 @@ settings go over the cable and the dock battery is still read through the receiv
 | | Status | How it talks to the mouse |
 |---|---|---|
 | **Linux** | tested | hidraw, directly (no extra dependencies) |
-| **macOS** | untested: written for it, not yet built or run there | hidapi |
+| **macOS** | tested through the receiver (cable and dock not yet) | hidapi |
 | **Windows** | untested: written for it, not yet built or run there | hidapi |
 
 The protocol is the same everywhere; only the code that finds the mouse and sends the USB
@@ -101,7 +101,9 @@ sudo cp 70-glorious-o3.rules /etc/udev/rules.d/
 sudo udevadm control --reload && sudo udevadm trigger
 ```
 
-**macOS:** nothing to set up.
+**macOS:** the first time, macOS may refuse access and ask for **Input Monitoring** permission
+for your terminal (for `o3.py`) or for the app. Allow it under System Settings → Privacy &
+Security → Input Monitoring, then try again.
 
 **Windows:** nothing to set up, but **quit Glorious Core** (including its tray icon / background
 service) first. It talks to the same channel, and running both would mix up their replies.

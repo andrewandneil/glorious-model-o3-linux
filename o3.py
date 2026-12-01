@@ -180,8 +180,13 @@ class NotFound(Exception):
     pass
 
 
-PERMISSION_HINT = ("permission denied: install 70-glorious-o3.rules (see README) or use sudo" if IS_LINUX
-                   else "permission denied opening the mouse (is Glorious Core running?)")
+if IS_LINUX:
+    PERMISSION_HINT = "permission denied: install 70-glorious-o3.rules (see README) or use sudo"
+elif sys.platform == "darwin":
+    PERMISSION_HINT = ("macOS refused access to the mouse: allow your terminal (or the app) under "
+                       "System Settings → Privacy & Security → Input Monitoring, then try again")
+else:
+    PERMISSION_HINT = "couldn't open the mouse: quit Glorious Core (and its tray icon) and try again"
 
 
 VENDOR_USAGE_PAGE = 0xFF00
@@ -197,6 +202,16 @@ def _hid_module():
             import hid
     except ImportError:
         raise SystemExit("the hidapi package is needed on this platform: pip install hidapi")
+    if sys.platform == "darwin":
+        # hidapi opens devices exclusively on macOS by default, and the Python bindings have no
+        # option for it. The receiver's config channel shares an interface with mouse movement,
+        # so an exclusive open freezes the pointer and locks out the app. Turn it off through
+        # the C function the extension module exports.
+        try:
+            import ctypes
+            ctypes.CDLL(hid.__file__).hid_darwin_set_open_exclusive(0)
+        except (OSError, AttributeError):
+            pass
     return hid
 
 
@@ -244,11 +259,16 @@ class _HidapiChannel:
 
     def __init__(self, path):
         hid = _hid_module()
-        if hasattr(hid, "device"):
-            self.dev = hid.device()
-            self.dev.open_path(path)
-        else:
-            self.dev = hid.Device(path=path)
+        try:
+            if hasattr(hid, "device"):
+                self.dev = hid.device()
+                self.dev.open_path(path)
+            else:
+                self.dev = hid.Device(path=path)
+        except OSError as e:
+            # the bindings only say "open failed"; on macOS that's almost always the Input
+            # Monitoring permission (kIOReturnNotPermitted), on Windows Glorious Core holding it
+            raise PermissionError(str(e)) from e
 
     def send_feature(self, buf):
         self.dev.send_feature_report(bytes(buf))
@@ -654,6 +674,8 @@ def battery_json():
         out["error"] = str(e)
     except PermissionError:
         out["error"] = PERMISSION_HINT
+    except OSError as e:
+        out["error"] = f"couldn't open the mouse: {e}"
     else:
         try:
             out.update(connected=True, via_receiver=m.via_receiver,
@@ -706,6 +728,8 @@ def main():
         raise SystemExit(str(e))
     except PermissionError:
         raise SystemExit(PERMISSION_HINT)
+    except OSError as e:
+        raise SystemExit(f"couldn't open the mouse: {e}")
     try:
         cmd = a[0]
         if cmd in ("status", "info"):

@@ -201,9 +201,14 @@ static QString modifierName(const QKeyEvent *e) {
     case 134: return "rmeta";
     }
 #endif
-    switch (e->key()) {
+    switch (e->key()) {  // fallback when the native code is unknown
     case Qt::Key_Shift: return "shift";
+#ifdef Q_OS_MACOS
+    case Qt::Key_Control: return "meta";  // swapped on macOS: Key_Control is ⌘
+    case Qt::Key_Meta: return "ctrl";     // and Key_Meta is ⌃
+#else
     case Qt::Key_Control: return "ctrl";
+#endif
     case Qt::Key_Alt: return "alt";
     case Qt::Key_AltGr: return "ralt";
     case Qt::Key_Super_R: return "rmeta";
@@ -242,10 +247,18 @@ void KeyCaptureDialog::keyPressEvent(QKeyEvent *e) {
     }
     QStringList parts;
     Qt::KeyboardModifiers m = e->modifiers();
-    if (m & Qt::ControlModifier) parts << "ctrl";
+#ifdef Q_OS_MACOS
+    // Qt swaps these on macOS so shortcuts read "Ctrl" for ⌘: ControlModifier is ⌘ (USB GUI /
+    // "meta") and MetaModifier is ⌃ (USB "ctrl"). Swapped here rather than app-wide, so the
+    // app's own ⌘Q / ⌘R shortcuts keep working.
+    const Qt::KeyboardModifier ctrlFlag = Qt::MetaModifier, metaFlag = Qt::ControlModifier;
+#else
+    const Qt::KeyboardModifier ctrlFlag = Qt::ControlModifier, metaFlag = Qt::MetaModifier;
+#endif
+    if (m & ctrlFlag) parts << "ctrl";
     if (m & Qt::ShiftModifier) parts << "shift";
     if (m & Qt::AltModifier) parts << "alt";
-    if (m & Qt::MetaModifier) parts << "meta";
+    if (m & metaFlag) parts << "meta";
     parts << it.value();
     key_ = parts.join('+');
     accept();
