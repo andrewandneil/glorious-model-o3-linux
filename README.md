@@ -88,7 +88,7 @@ settings go over the cable and the dock battery is still read through the receiv
 | | Status | How it talks to the mouse |
 |---|---|---|
 | **Linux** | tested | hidraw, directly (no extra dependencies) |
-| **macOS** | tested through the receiver and dock (cable not yet) | hidapi |
+| **macOS** | tested: receiver, dock and USB cable | hidapi |
 | **Windows** | untested: written for it, not yet built or run there | hidapi |
 
 The protocol is the same everywhere; only the code that finds the mouse and sends the USB
