@@ -14,6 +14,20 @@ the mouse isn't supported by libratbag/Piper or OpenRGB.
 The protocol was reverse-engineered from USB captures of Glorious Core. Nothing here comes
 from Glorious, and it isn't affiliated with or endorsed by them.
 
+## Lightweight, with nothing running in the background
+
+Glorious Core stays running in the background. These tools don't need to: the mouse stores its
+settings in its own memory, so once a setting is written there's nothing left to do.
+
+- **Nothing in the background:** no tray icon, service or startup entry. `o3.py` exits as soon
+  as a command finishes, and the app runs only while its window is open.
+- **Small:** the CLI is a single 33 KB Python file, with no dependencies on Linux and only
+  `hidapi` on macOS and Windows. The app is a 1.4 MB binary on Linux, plus the Qt libraries
+  (bundled alongside it on macOS and Windows).
+- **Quiet:** the app checks batteries only while its window is open, and less often when it's
+  minimised.
+- **Offline:** neither tool makes network connections, and there's no account or sign-in.
+
 ## Features
 
 Everything below can be changed from both the CLI and the desktop app. Changes are written
