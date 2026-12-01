@@ -157,23 +157,29 @@ cmake --build build
 open build/o3-native.app
 ```
 
-The first time it's opened, the app asks for **Input Monitoring** permission (macOS won't let
-it open the mouse otherwise). Allow it, or turn on "Glorious Model O 3" later under System
-Settings → Privacy & Security → Input Monitoring, then reopen the app.
+The app needs **Input Monitoring** permission; macOS won't let it open the mouse otherwise.
+On some Macs it asks the first time the app is opened. On others (for example Macs with a
+managed privacy profile) no prompt appears, and the app has to be added by hand:
 
-The build signs the app ad-hoc, and macOS may forget the permission after a rebuild. To keep
-it, sign with a real identity, e.g. a Developer ID or a self-signed code-signing certificate
-made in Keychain Access:
-`cmake -S . -B build -DO3_CODESIGN_IDENTITY="Your Certificate Name"`
+1. Open System Settings → Privacy & Security → Input Monitoring.
+2. Click **+** and choose `o3-native.app` (the app's dialog shows where it is, and has a *Show
+   App in Finder* button).
+3. Make sure its switch is on, then reopen the app.
 
-**If access stays refused:** macOS sometimes keeps a refusal without listing the app under
-Input Monitoring at all (typically after a rebuild), so there's no switch to turn on. Choose
-**Reset Permission** in the app's dialog, or run this and reopen the app, which makes macOS ask
-again:
+Dragging the app into the list doesn't always work; use **+**.
+
+**After a rebuild** the permission no longer matches the app, because the build signs it
+ad-hoc and the signature changes. If the app is listed and switched on but still refused,
+remove it with **−** and add it again with **+**. To avoid this, sign with a stable identity,
+e.g. a Developer ID or a self-signed code-signing certificate made in Keychain Access:
 
 ```sh
-tccutil reset ListenEvent local.glorious.o3native
+cmake -S . -B build -DO3_CODESIGN_IDENTITY="Your Certificate Name"
 ```
+
+The app's *Reset Permission* button (or `tccutil reset ListenEvent local.glorious.o3native`)
+clears the app's permission so macOS asks again. That removes a working permission too, and
+on Macs where the prompt never appears it doesn't help; use **+** there.
 
 **Windows**: install Visual Studio 2022 (or its Build Tools) with *Desktop development with
 C++*, [Rust](https://rustup.rs) (default MSVC toolchain), CMake and Qt 6 for MSVC 2022 (Qt

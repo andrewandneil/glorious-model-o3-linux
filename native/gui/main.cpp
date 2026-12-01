@@ -13,12 +13,16 @@
 #include <IOKit/hidsystem/IOHIDLib.h>
 #include <QCoreApplication>
 #include <QDesktopServices>
+#include <QDialog>
 #include <QDir>
+#include <QHBoxLayout>
 #include <QJsonObject>
+#include <QLabel>
 #include <QMessageBox>
 #include <QProcess>
 #include <QPushButton>
 #include <QUrl>
+#include <QVBoxLayout>
 
 // macOS only lets an app open the mouse's HID device with Input Monitoring permission, which
 // an app started from Finder doesn't inherit from Terminal.
@@ -28,37 +32,68 @@ static void showStatus(Backend &backend, const QString &message) {
     emit backend.event(QJsonObject{{"type", "state"}, {"message", message}, {"connected", false}});
 }
 
-// Refused earlier. macOS often doesn't list the app in Input Monitoring then (e.g. after a
-// rebuild changed the signature), so offer to reset its permission record and restart, which
-// makes macOS ask again.
+static QString bundlePath() {  // …/o3-native.app/Contents/MacOS -> …/o3-native.app
+    return QDir(QCoreApplication::applicationDirPath() + "/../..").canonicalPath();
+}
+
+// Refused (or never granted). On some Macs, e.g. with a managed privacy profile, macOS never
+// shows its prompt and doesn't list the app, so adding it by hand with "+" is the reliable way.
+// A rebuild with an ad-hoc signature also invalidates an existing grant.
 static void explainDenied(QWidget *parent) {
-    QMessageBox box(QMessageBox::Information, "Input Monitoring permission needed",
-                    "macOS has refused this app access to the mouse (Input Monitoring).\n\n"
-                    "If “Glorious Model O 3” is listed under System Settings → Privacy & Security → "
-                    "Input Monitoring, turn it on and reopen the app.\n\n"
-                    "If it isn't listed, choose Reset Permission: the app restarts and macOS asks "
-                    "again.",
-                    QMessageBox::Close, parent);
-    QPushButton *reset = box.addButton("Reset Permission", QMessageBox::ActionRole);
-    QPushButton *open = box.addButton("Open System Settings", QMessageBox::AcceptRole);
-    box.setDefaultButton(reset);
-    box.exec();
-    if (box.clickedButton() == open) {
+    const QString bundle = bundlePath();
+    QDialog dlg(parent);
+    dlg.setWindowTitle("Input Monitoring permission needed");
+    auto *lay = new QVBoxLayout(&dlg);
+    auto *text = new QLabel(QString(
+        "<p>macOS hasn't given this app access to the mouse (Input Monitoring).</p>"
+        "<ol><li>Open System Settings → Privacy &amp; Security → Input Monitoring.</li>"
+        "<li>Click <b>+</b> and choose the app:<br><code>%1</code></li>"
+        "<li>Make sure its switch is on, then reopen this app.</li></ol>"
+        "<p>If the app is already listed and switched on (for example after rebuilding it), "
+        "remove it with <b>−</b> and add it again with <b>+</b>.</p>"
+        "<p><i>Reset Permission</i> removes the app's current permission so macOS asks again. "
+        "That doesn't work on every Mac.</p>").arg(bundle.toHtmlEscaped()));
+    text->setWordWrap(true);
+    text->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    text->setMinimumWidth(460);
+    lay->addWidget(text);
+
+    auto *row = new QHBoxLayout;
+    auto *open = new QPushButton("Open System Settings");
+    auto *finder = new QPushButton("Show App in Finder");
+    auto *reset = new QPushButton("Reset Permission");
+    auto *close = new QPushButton("Close");
+    open->setDefault(true);
+    for (QPushButton *b : {open, finder, reset, close})
+        row->addWidget(b);
+    lay->addLayout(row);
+
+    bool doReset = false;
+    // Open / Show keep the dialog up, so the steps stay visible while following them
+    QObject::connect(open, &QPushButton::clicked, &dlg, [] {
         QDesktopServices::openUrl(
             QUrl("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"));
-    } else if (box.clickedButton() == reset) {
-        if (QProcess::execute("tccutil", {"reset", "ListenEvent", BUNDLE_ID}) != 0) {
-            QMessageBox::warning(parent, "Reset Permission",
-                                 QString("Couldn't reset the permission. In Terminal, run:\n\n"
-                                         "tccutil reset ListenEvent %1\n\nthen reopen the app.")
-                                     .arg(BUNDLE_ID));
-            return;
-        }
-        // relaunch the bundle (…/o3-native.app/Contents/MacOS/o3-native -> …/o3-native.app)
-        QString bundle = QDir(QCoreApplication::applicationDirPath() + "/../..").canonicalPath();
-        QProcess::startDetached("open", {"-n", bundle});
-        QCoreApplication::exit(0);
+    });
+    QObject::connect(finder, &QPushButton::clicked, &dlg,
+                     [bundle] { QProcess::startDetached("open", {"-R", bundle}); });
+    QObject::connect(reset, &QPushButton::clicked, &dlg, [&dlg, &doReset] {
+        doReset = true;
+        dlg.accept();
+    });
+    QObject::connect(close, &QPushButton::clicked, &dlg, &QDialog::reject);
+    dlg.exec();
+
+    if (!doReset)
+        return;
+    if (QProcess::execute("tccutil", {"reset", "ListenEvent", BUNDLE_ID}) != 0) {
+        QMessageBox::warning(parent, "Reset Permission",
+                             QString("Couldn't reset the permission. In Terminal, run:\n\n"
+                                     "tccutil reset ListenEvent %1\n\nthen reopen the app.")
+                                 .arg(BUNDLE_ID));
+        return;
     }
+    QProcess::startDetached("open", {"-n", bundle});  // relaunch, so macOS asks again
+    QCoreApplication::exit(0);
 }
 
 // Start the backend once the app may open the mouse. The first time, this shows the system
