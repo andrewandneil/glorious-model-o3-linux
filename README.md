@@ -89,7 +89,7 @@ settings go over the cable and the dock battery is still read through the receiv
 |---|---|---|
 | **Linux** | tested | hidraw, directly (no extra dependencies) |
 | **macOS** | tested: receiver, dock and USB cable | hidapi |
-| **Windows** | untested: written for it, not yet built or run there | hidapi |
+| **Windows** | tested: receiver and dock (USB cable not yet) | hidapi |
 
 The protocol is the same everywhere; only the code that finds the mouse and sends the USB
 reports differs.
@@ -181,9 +181,10 @@ The app's *Reset Permission* button (or `tccutil reset ListenEvent local.gloriou
 clears the app's permission so macOS asks again. That removes a working permission too, and
 on Macs where the prompt never appears it doesn't help; use **+** there.
 
-**Windows**: install Visual Studio 2022 (or its Build Tools) with *Desktop development with
-C++*, [Rust](https://rustup.rs) (default MSVC toolchain), CMake and Qt 6 for MSVC 2022 (Qt
-online installer). Then, from an *x64 Native Tools Command Prompt for VS 2022*:
+**Windows**: install Visual Studio 2022 or 2026 (or the Build Tools) with *Desktop development
+with C++*, [Rust](https://rustup.rs) (default MSVC toolchain), CMake and Qt 6 for MSVC 2022 (Qt
+online installer). Then, from an *x64 Native Tools Command Prompt* for your Visual Studio
+version:
 
 ```bat
 cd native
