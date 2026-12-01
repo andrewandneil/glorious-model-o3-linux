@@ -155,6 +155,15 @@ cmake --build build
 open build/o3-native.app
 ```
 
+The first time it's opened, the app asks for **Input Monitoring** permission (macOS won't let
+it open the mouse otherwise). Allow it, or turn on "Glorious Model O 3" later under System
+Settings → Privacy & Security → Input Monitoring, then reopen the app.
+
+The build signs the app ad-hoc, and macOS may forget the permission after a rebuild. To keep
+it, sign with a real identity, e.g. a Developer ID or a self-signed code-signing certificate
+made in Keychain Access:
+`cmake -S . -B build -DO3_CODESIGN_IDENTITY="Your Certificate Name"`
+
 **Windows**: install Visual Studio 2022 (or its Build Tools) with *Desktop development with
 C++*, [Rust](https://rustup.rs) (default MSVC toolchain), CMake and Qt 6 for MSVC 2022 (Qt
 online installer). Then, from an *x64 Native Tools Command Prompt for VS 2022*:

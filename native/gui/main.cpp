@@ -8,6 +8,40 @@
 #include <QTabWidget>
 #include <QTimer>
 
+#ifdef Q_OS_MACOS
+#include <IOKit/hid/IOHIDLib.h>
+#include <QDesktopServices>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QUrl>
+
+// macOS only lets an app open the mouse's HID device with Input Monitoring permission, which
+// an app started from Finder doesn't inherit from Terminal. Ask for it up front: the first time
+// this shows the system prompt; if it was refused earlier, point to the setting instead.
+static void ensureInputMonitoring(QWidget *parent) {
+    switch (IOHIDCheckAccess(kIOHIDRequestTypeListenEvent)) {
+    case kIOHIDAccessTypeGranted:
+        return;
+    case kIOHIDAccessTypeUnknown:
+        IOHIDRequestAccess(kIOHIDRequestTypeListenEvent);  // system prompt
+        return;
+    default:  // denied
+        break;
+    }
+    QMessageBox box(QMessageBox::Information, "Input Monitoring permission needed",
+                    "macOS only lets this app talk to the mouse with Input Monitoring permission.\n\n"
+                    "Turn on “Glorious Model O 3” under System Settings → Privacy & Security → "
+                    "Input Monitoring, then reopen the app.",
+                    QMessageBox::Close, parent);
+    QPushButton *open = box.addButton("Open System Settings", QMessageBox::AcceptRole);
+    box.setDefaultButton(open);
+    box.exec();
+    if (box.clickedButton() == open)
+        QDesktopServices::openUrl(
+            QUrl("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"));
+}
+#endif
+
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     QApplication::setApplicationName("o3-native");
@@ -15,6 +49,9 @@ int main(int argc, char **argv) {
     Backend backend;
     MainWindow win(&backend);
     win.show();
+#ifdef Q_OS_MACOS
+    ensureInputMonitoring(&win);
+#endif
     backend.start();  // after the window is connected, so no event is missed
 
     // Testing aid: O3_SNAPSHOT=<dir> saves a screenshot of every tab after 4 s, then quits.

@@ -59,6 +59,17 @@ elseif(APPLE)
     MACOSX_BUNDLE TRUE
     MACOSX_BUNDLE_BUNDLE_NAME "Glorious Model O 3"
     MACOSX_BUNDLE_GUI_IDENTIFIER "local.glorious.o3native")
+  # macOS ties the Input Monitoring permission to the app's code signature. The linker's
+  # automatic ad-hoc signature uses the binary name as identifier and changes on every build.
+  # Sign the whole bundle with the bundle ID instead. With the default ad-hoc identity ("-") the
+  # permission may still need re-granting after a rebuild; a real signing identity (Developer
+  # ID, or a self-signed code-signing certificate from Keychain Access) keeps it.
+  set(O3_CODESIGN_IDENTITY "-" CACHE STRING "codesign identity for the macOS app (- = ad-hoc)")
+  add_custom_command(TARGET o3-native POST_BUILD
+    COMMAND codesign --force --deep -s "${O3_CODESIGN_IDENTITY}"
+            --identifier local.glorious.o3native "$<TARGET_BUNDLE_DIR:o3-native>"
+    COMMENT "Signing o3-native.app (${O3_CODESIGN_IDENTITY})"
+    VERBATIM)
 else()
   target_link_options(o3-native PRIVATE $<$<CONFIG:Release>:-s>)
 endif()
