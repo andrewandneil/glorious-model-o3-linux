@@ -88,7 +88,7 @@ settings go over the cable and the dock battery is still read through the receiv
 | | Status | How it talks to the mouse |
 |---|---|---|
 | **Linux** | tested | hidraw, directly (no extra dependencies) |
-| **macOS** | tested through the receiver (cable and dock not yet) | hidapi |
+| **macOS** | tested through the receiver and dock (cable not yet) | hidapi |
 | **Windows** | untested: written for it, not yet built or run there | hidapi |
 
 The protocol is the same everywhere; only the code that finds the mouse and sends the USB
@@ -165,6 +165,15 @@ The build signs the app ad-hoc, and macOS may forget the permission after a rebu
 it, sign with a real identity, e.g. a Developer ID or a self-signed code-signing certificate
 made in Keychain Access:
 `cmake -S . -B build -DO3_CODESIGN_IDENTITY="Your Certificate Name"`
+
+**If access stays refused:** macOS sometimes keeps a refusal without listing the app under
+Input Monitoring at all (typically after a rebuild), so there's no switch to turn on. Choose
+**Reset Permission** in the app's dialog, or run this and reopen the app, which makes macOS ask
+again:
+
+```sh
+tccutil reset ListenEvent local.glorious.o3native
+```
 
 **Windows**: install Visual Studio 2022 (or its Build Tools) with *Desktop development with
 C++*, [Rust](https://rustup.rs) (default MSVC toolchain), CMake and Qt 6 for MSVC 2022 (Qt
